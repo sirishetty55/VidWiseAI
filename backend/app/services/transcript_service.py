@@ -1,5 +1,6 @@
 from youtube_transcript_api import YouTubeTranscriptApi
 
+from app.schemas.transcript import TranscriptSegment
 from app.utils.transcript_cleaner import TranscriptCleaner
 
 
@@ -22,17 +23,16 @@ class TranscriptService:
                 snippet.text
             )
 
-            # Skip empty transcript lines
             if not cleaned_text:
                 continue
 
             segments.append(
-                {
-                    "text": cleaned_text,
-                    "start": snippet.start,
-                    "end": snippet.start + snippet.duration,
-                    "duration": snippet.duration,
-                }
+                TranscriptSegment(
+                    text=cleaned_text,
+                    start=snippet.start,
+                    end=snippet.start + snippet.duration,
+                    duration=snippet.duration,
+                )
             )
 
         return segments

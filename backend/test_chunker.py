@@ -16,11 +16,11 @@ for chunk in chunks:
 
     print("=" * 60)
 
-    print(f"Start : {chunk['start']}")
-    print(f"End   : {chunk['end']}")
+    print(f"Start : {chunk.start}")
+    print(f"End   : {chunk.end}")
 
     print()
 
-    print(chunk["text"])
+    print(chunk.text)
 
     print()
