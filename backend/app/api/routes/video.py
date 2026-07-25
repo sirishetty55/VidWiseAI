@@ -1,19 +1,60 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 
 from app.schemas.video import VideoRequest, VideoResponse
-from app.services.youtube_service import YouTubeService
+from app.schemas.chat import ChatRequest, ChatResponse
+from app.services.video_pipeline import VideoPipeline
 
-router = APIRouter(
-    prefix="/video",
-    tags=["Video"]
-)
+router = APIRouter()
+
+pipeline = VideoPipeline()
 
 
 @router.post(
-    "/process",
-    response_model=VideoResponse
+    "/process-video",
+    response_model=VideoResponse,
 )
 def process_video(request: VideoRequest):
-    return YouTubeService.get_video_info(
-        str(request.url)
-    )
+    """
+    Process a YouTube video and build the vector store.
+    """
+
+    try:
+        video_info = pipeline.process_video(
+            request.url
+        )
+
+        return VideoResponse(
+            message="Video processed successfully!",
+            video=video_info,
+        )
+
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=str(e),
+        )
+
+
+@router.post(
+    "/chat",
+    response_model=ChatResponse,
+)
+def chat(request: ChatRequest):
+    """
+    Ask questions about the processed video.
+    """
+
+    try:
+        answer = pipeline.ask_question(
+            request.question
+        )
+
+        return ChatResponse(
+            answer=answer
+        )
+
+    except Exception as e:
+        raise HTTPException(
+            status_code=500,
+            detail=str(e),
+        )

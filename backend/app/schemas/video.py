@@ -1,14 +1,10 @@
-from pydantic import BaseModel, HttpUrl
+from pydantic import BaseModel
 
 
 class VideoRequest(BaseModel):
-    url: HttpUrl
+    url: str
 
 
 class VideoResponse(BaseModel):
-    video_id: str
-    title: str
-    channel: str
-    duration: int
-    thumbnail: str
-    language: str | None = None
+    message: str
+    video: dict

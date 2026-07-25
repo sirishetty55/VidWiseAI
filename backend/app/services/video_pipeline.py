@@ -2,6 +2,7 @@ from app.services.youtube_service import YouTubeService
 from app.services.transcript_service import TranscriptService
 from app.utils.chunker import Chunker
 from app.ai.embedding_service import EmbeddingService
+from app.ai.llm_service import LLMService
 from app.services.vector_store import VectorStore
 
 
@@ -54,7 +55,6 @@ class VideoPipeline:
         )
 
         print()
-
         print("Video processed successfully!")
 
         return self.video_info
@@ -65,14 +65,34 @@ class VideoPipeline:
         top_k: int = 5,
     ):
         """
-        Retrieve relevant transcript chunks.
+        Answer a question using Retrieval-Augmented Generation (RAG).
         """
+
+        print("Generating question embedding...")
 
         question_embedding = EmbeddingService.embed_text(
             question
         )
 
-        return self.vector_store.search(
+        print("Searching relevant transcript chunks...")
+
+        retrieved_chunks = self.vector_store.search(
             question_embedding,
             k=top_k,
         )
+
+        print("Preparing context for Gemini...")
+
+        context = "\n\n".join(
+            chunk.text
+            for chunk in retrieved_chunks
+        )
+
+        print("Generating AI answer...")
+
+        answer = LLMService.generate_answer(
+            question=question,
+            context=context,
+        )
+
+        return answer

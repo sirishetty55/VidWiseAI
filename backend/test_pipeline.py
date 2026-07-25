@@ -1,33 +1,27 @@
 from app.services.video_pipeline import VideoPipeline
 
-pipeline = VideoPipeline()
 
-url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+VIDEO_URL = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
 
-pipeline.process_video(url)
 
-print()
+def main():
+    pipeline = VideoPipeline()
 
-results = pipeline.ask_question(
-    "What is the song about?"
-)
+    pipeline.process_video(VIDEO_URL)
 
-print("=" * 60)
+    print("\n" + "=" * 60)
+    print("Ask a Question")
+    print("=" * 60)
 
-print("Top Results")
+    question = input("Question: ")
 
-print("=" * 60)
+    answer = pipeline.ask_question(question)
 
-for i, chunk in enumerate(results, start=1):
+    print("\n" + "=" * 60)
+    print("AI Answer")
+    print("=" * 60)
+    print(answer)
 
-    print()
 
-    print(f"Result {i}")
-
-    print(f"Start : {chunk.start}")
-
-    print(f"End   : {chunk.end}")
-
-    print()
-
-    print(chunk.text)
+if __name__ == "__main__":
+    main()
