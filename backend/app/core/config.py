@@ -1,0 +1,73 @@
+import logging
+import os
+from pathlib import Path
+from dotenv import load_dotenv
+
+BASE_DIR = Path(__file__).resolve().parent.parent.parent
+load_dotenv(dotenv_path=BASE_DIR / ".env")
+
+
+class Settings:
+    """Centralized application configuration loaded from environment variables."""
+
+    APP_NAME: str = "VidWiseAI API"
+    APP_VERSION: str = "2.1.0"
+
+    GEMINI_API_KEY: str | None = os.getenv("GEMINI_API_KEY")
+    GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "models/gemini-2.5-flash")
+
+    # Multilingual embedding model (384-dim, supports 50+ languages & cross-lingual retrieval).
+    # Legacy English-only model BAAI/bge-small-en-v1.5 (also 384-dim) remains supported for existing indexes.
+    EMBEDDING_MODEL: str = os.getenv(
+        "EMBEDDING_MODEL",
+        "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+    )
+    LEGACY_ENGLISH_EMBEDDING_MODEL: str = "BAAI/bge-small-en-v1.5"
+    EMBEDDING_DIMENSION: int = int(os.getenv("EMBEDDING_DIMENSION", "384"))
+
+    # Whisper audio transcription fallback settings
+    WHISPER_MODEL_SIZE: str = os.getenv("WHISPER_MODEL_SIZE", "base")
+    WHISPER_DEVICE: str = os.getenv("WHISPER_DEVICE", "cpu")
+    WHISPER_COMPUTE_TYPE: str = os.getenv("WHISPER_COMPUTE_TYPE", "int8")
+    MAX_AUDIO_DURATION_SECONDS: int = int(os.getenv("MAX_AUDIO_DURATION_SECONDS", "1800"))
+    MAX_AUDIO_FILE_MB: int = int(os.getenv("MAX_AUDIO_FILE_MB", "100"))
+    ALLOW_YOUTUBE_AUDIO_FALLBACK: bool = (
+        os.getenv("ALLOW_YOUTUBE_AUDIO_FALLBACK", "true").lower() == "true"
+    )
+
+    DATA_DIR: Path = Path(os.getenv("VIDWISE_DATA_DIR", str(BASE_DIR / "data")))
+    VIDEOS_DIR: Path = DATA_DIR / "videos"
+    TEMP_AUDIO_DIR: Path = DATA_DIR / "tmp_audio"
+
+    MAX_PLAYLIST_VIDEOS: int = int(os.getenv("MAX_PLAYLIST_VIDEOS", "5"))
+    DEFAULT_TOP_K: int = int(os.getenv("DEFAULT_TOP_K", "5"))
+    CHUNK_MAX_WORDS: int = int(os.getenv("CHUNK_MAX_WORDS", "200"))
+    CHUNK_OVERLAP_SEGMENTS: int = int(os.getenv("CHUNK_OVERLAP_SEGMENTS", "2"))
+
+    LOG_LEVEL: str = os.getenv("LOG_LEVEL", "INFO").upper()
+
+    @classmethod
+    def get_cors_origins(cls) -> list[str]:
+        raw = os.getenv(
+            "CORS_ORIGINS",
+            "http://localhost:3000,http://127.0.0.1:3000",
+        )
+        origins = [origin.strip() for origin in raw.split(",") if origin.strip()]
+        return origins or ["http://localhost:3000", "http://127.0.0.1:3000"]
+
+
+settings = Settings()
+settings.VIDEOS_DIR.mkdir(parents=True, exist_ok=True)
+settings.TEMP_AUDIO_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def configure_logging() -> logging.Logger:
+    """Configure application logging without exposing secrets."""
+    logging.basicConfig(
+        level=getattr(logging, settings.LOG_LEVEL, logging.INFO),
+        format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
+    )
+    return logging.getLogger("vidwise")
+
+
+logger = configure_logging()
