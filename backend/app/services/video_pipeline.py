@@ -99,10 +99,9 @@ class VideoPipeline:
             ],
         }
 
-        category_info = LLMService.classify_video(segments, video_info)
-        suggested_questions = LLMService.generate_suggested_questions(
+        category_info, suggested_questions = LLMService.classify_and_suggest_questions(
             segments,
-            video_info.get("title", ""),
+            video_info,
             transcript_language=transcript_result.language_code,
         )
 

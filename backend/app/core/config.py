@@ -14,7 +14,16 @@ class Settings:
     APP_VERSION: str = "2.1.0"
 
     GEMINI_API_KEY: str | None = os.getenv("GEMINI_API_KEY")
-    GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "models/gemini-2.5-flash")
+    GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "models/gemini-flash-latest")
+    GEMINI_TIMEOUT_MS: int = int(os.getenv("GEMINI_TIMEOUT_MS", "20000"))
+
+    @classmethod
+    def get_gemini_fallback_models(cls) -> list[str]:
+        raw = os.getenv(
+            "GEMINI_FALLBACK_MODELS",
+            "models/gemini-flash-lite-latest,models/gemini-3-flash-preview,models/gemini-3.1-flash-lite,models/gemini-3.5-flash-lite",
+        )
+        return [m.strip() for m in raw.split(",") if m.strip()]
 
     # Multilingual embedding model (384-dim, supports 50+ languages & cross-lingual retrieval).
     # Legacy English-only model BAAI/bge-small-en-v1.5 (also 384-dim) remains supported for existing indexes.

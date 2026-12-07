@@ -290,6 +290,7 @@ export default function Home() {
           );
           if (cancelled) return;
           applyWorkspaceDetails(savedActive, details);
+          setActiveSection("workspace");
         }
       } catch {
         try {

@@ -150,10 +150,17 @@ class TestAudioTranscriptionFallback(unittest.TestCase):
             fake_model = MagicMock()
             fake_model.transcribe.return_value = ([fake_seg], fake_info)
 
-            with patch.object(
-                AudioTranscriptionService,
-                "get_whisper_model",
-                return_value=fake_model,
+            with (
+                patch.object(
+                    AudioTranscriptionService,
+                    "get_whisper_model",
+                    return_value=fake_model,
+                ),
+                patch.object(
+                    AudioTranscriptionService,
+                    "_decode_audio_16k_mono",
+                    return_value=[0.0] * 16000,
+                ),
             ):
                 res = AudioTranscriptionService.transcribe_audio_file(
                     audio_file,
@@ -251,8 +258,7 @@ class TestMultilingualRAGAndWorkspaceIsolation(unittest.TestCase):
         with (
             patch("app.services.video_pipeline.YouTubeService.get_video_info", side_effect=fake_info),
             patch("app.services.video_pipeline.TranscriptService.get_transcript_with_meta", side_effect=fake_transcript),
-            patch("app.services.video_pipeline.LLMService.classify_video", return_value={"category": "educational", "label": "Educational / Academic", "confidence": 0.9, "reasoning": "Lecture", "source": "ai"}),
-            patch("app.services.video_pipeline.LLMService.generate_suggested_questions", return_value=["What is covered?"]),
+            patch("app.services.video_pipeline.LLMService.classify_and_suggest_questions", return_value=({"category": "educational", "label": "Educational / Academic", "confidence": 0.9, "reasoning": "Lecture", "source": "ai"}, ["What is covered?"])),
             patch("app.services.video_pipeline.LLMService.generate_rag_answer") as mock_rag,
         ):
             mock_rag.side_effect = lambda **kw: (
@@ -339,18 +345,17 @@ class TestContextAwareAndEndpointFlows(unittest.TestCase):
                 ),
             ),
             patch(
-                "app.services.video_pipeline.LLMService.classify_video",
-                return_value={
-                    "category": "educational",
-                    "label": "Educational / Academic",
-                    "confidence": 0.85,
-                    "reasoning": "Instructional demonstration.",
-                    "source": "ai",
-                },
-            ),
-            patch(
-                "app.services.video_pipeline.LLMService.generate_suggested_questions",
-                return_value=["De quoi parle cette vidéo ?"],
+                "app.services.video_pipeline.LLMService.classify_and_suggest_questions",
+                return_value=(
+                    {
+                        "category": "educational",
+                        "label": "Educational / Academic",
+                        "confidence": 0.85,
+                        "reasoning": "Instructional demonstration.",
+                        "source": "ai",
+                    },
+                    ["De quoi parle cette vidéo ?"],
+                ),
             ),
         ):
             # Without fallback -> 422
@@ -400,18 +405,17 @@ class TestContextAwareAndEndpointFlows(unittest.TestCase):
                 ),
             ),
             patch(
-                "app.services.video_pipeline.LLMService.classify_video",
-                return_value={
-                    "category": "cooking",
-                    "label": "Cooking / Recipe",
-                    "confidence": 0.96,
-                    "reasoning": "Contains recipe ingredients and cooking instructions.",
-                    "source": "ai",
-                },
-            ),
-            patch(
-                "app.services.video_pipeline.LLMService.generate_suggested_questions",
-                return_value=["How is the garlic prepared?"],
+                "app.services.video_pipeline.LLMService.classify_and_suggest_questions",
+                return_value=(
+                    {
+                        "category": "cooking",
+                        "label": "Cooking / Recipe",
+                        "confidence": 0.96,
+                        "reasoning": "Contains recipe ingredients and cooking instructions.",
+                        "source": "ai",
+                    },
+                    ["How is the garlic prepared?"],
+                ),
             ),
             patch(
                 "app.services.video_pipeline.LLMService.generate_context_insights",
@@ -487,18 +491,17 @@ class TestContextAwareAndEndpointFlows(unittest.TestCase):
                 ),
             ),
             patch(
-                "app.services.video_pipeline.LLMService.classify_video",
-                return_value={
-                    "category": "educational",
-                    "label": "Educational / Academic",
-                    "confidence": 0.94,
-                    "reasoning": "Explains RAG architecture conceptually.",
-                    "source": "ai",
-                },
-            ),
-            patch(
-                "app.services.video_pipeline.LLMService.generate_suggested_questions",
-                return_value=["How does RAG use FAISS?"],
+                "app.services.video_pipeline.LLMService.classify_and_suggest_questions",
+                return_value=(
+                    {
+                        "category": "educational",
+                        "label": "Educational / Academic",
+                        "confidence": 0.94,
+                        "reasoning": "Explains RAG architecture conceptually.",
+                        "source": "ai",
+                    },
+                    ["How does RAG use FAISS?"],
+                ),
             ),
             patch(
                 "app.services.video_pipeline.LLMService.generate_rag_answer",

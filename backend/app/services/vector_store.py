@@ -44,7 +44,9 @@ class VectorStore:
 
     def save(self, directory: Path) -> None:
         directory.mkdir(parents=True, exist_ok=True)
-        faiss.write_index(self.index, str(directory / "index.faiss"))
+        # Use Python file I/O with serialize_index so non-ASCII Unicode paths on Windows (e.g. OneDrive) never fail C++ fopen
+        index_bytes = faiss.serialize_index(self.index).tobytes()
+        (directory / "index.faiss").write_bytes(index_bytes)
         serialized = [
             chunk.model_dump() if hasattr(chunk, "model_dump") else {"text": str(chunk), "start": 0.0, "end": 0.0, "chunk_index": i}
             for i, chunk in enumerate(self.chunks)
@@ -62,7 +64,8 @@ class VectorStore:
             raise FileNotFoundError(f"Vector store files missing in {directory}")
 
         store = cls(dimension=dimension)
-        store.index = faiss.read_index(str(index_path))
+        raw_bytes = np.frombuffer(index_path.read_bytes(), dtype="uint8")
+        store.index = faiss.deserialize_index(raw_bytes)
         raw_chunks = json.loads(chunks_path.read_text(encoding="utf-8"))
         store.chunks = [TranscriptChunk(**item) for item in raw_chunks]
         return store

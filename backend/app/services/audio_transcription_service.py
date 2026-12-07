@@ -3,6 +3,7 @@ import threading
 import uuid
 from pathlib import Path
 
+import numpy as np
 from yt_dlp import YoutubeDL
 from yt_dlp.utils import DownloadError
 
@@ -101,6 +102,30 @@ class AudioTranscriptionService:
                             ) from exc
         return cls._models[size]
 
+    @staticmethod
+    def _decode_audio_16k_mono(audio_path: Path) -> np.ndarray:
+        """
+        Decode an audio/video file to 16kHz mono float32 samples using PyAV directly,
+        avoiding faster-whisper's internal `av.open(..., metadata_errors=...)` call
+        which is incompatible with PyAV 19+.
+        """
+        import av
+
+        resampler = av.AudioResampler(format="s16", layout="mono", rate=16000)
+        chunks: list[np.ndarray] = []
+        with av.open(str(audio_path)) as container:
+            if not container.streams.audio:
+                raise AudioTranscriptionError("No audio stream found in the provided file.")
+            for frame in container.decode(audio=0):
+                for rframe in resampler.resample(frame):
+                    chunks.append(rframe.to_ndarray().reshape(-1))
+            for rframe in resampler.resample(None):
+                chunks.append(rframe.to_ndarray().reshape(-1))
+
+        if not chunks:
+            raise AudioTranscriptionError("Audio stream decoded zero audio samples.")
+        return np.concatenate(chunks).astype(np.float32) / 32768.0
+
     @classmethod
     def transcribe_audio_file(
         cls,
@@ -125,14 +150,22 @@ class AudioTranscriptionService:
         explicit_lang = language.strip().lower().split("-")[0] if language else None
 
         try:
+            audio_samples = cls._decode_audio_16k_mono(audio_path)
+            sample_duration = len(audio_samples) / 16000.0
+            if sample_duration > settings.MAX_AUDIO_DURATION_SECONDS:
+                raise AudioTranscriptionError(
+                    f"Audio duration ({int(sample_duration)}s) exceeds the {settings.MAX_AUDIO_DURATION_SECONDS}s limit for CPU transcription.",
+                    status_code=413,
+                )
+
             segments_iter, info = model.transcribe(
-                str(audio_path),
+                audio_samples,
                 language=explicit_lang or None,
                 vad_filter=True,
                 beam_size=5,
             )
 
-            duration = float(getattr(info, "duration", 0.0) or 0.0)
+            duration = float(getattr(info, "duration", 0.0) or sample_duration or 0.0)
             if duration > settings.MAX_AUDIO_DURATION_SECONDS:
                 raise AudioTranscriptionError(
                     f"Audio duration ({int(duration)}s) exceeds the {settings.MAX_AUDIO_DURATION_SECONDS}s limit for CPU transcription.",

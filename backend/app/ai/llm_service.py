@@ -63,7 +63,10 @@ class LLMService:
                 raise AIServiceError(
                     "GEMINI_API_KEY is not configured in backend/.env."
                 )
-            cls._client = genai.Client(api_key=api_key)
+            cls._client = genai.Client(
+                api_key=api_key,
+                http_options=types.HttpOptions(timeout=settings.GEMINI_TIMEOUT_MS),
+            )
         return cls._client
 
     @classmethod
@@ -74,31 +77,50 @@ class LLMService:
             if json_mode
             else None
         )
-        try:
-            response = client.models.generate_content(
-                model=settings.GEMINI_MODEL,
-                contents=prompt,
-                config=config,
-            )
-        except Exception as exc:
-            logger.error("Gemini API error: %s", exc)
-            msg = str(exc)
-            if "429" in msg or "quota" in msg.lower() or "rate" in msg.lower():
-                raise AIServiceError(
-                    "Gemini API rate limit or quota reached. Please wait a moment and try again."
-                ) from exc
-            if "401" in msg or "403" in msg or "api_key" in msg.lower():
-                raise AIServiceError(
-                    "Gemini API authentication failed. Please check GEMINI_API_KEY in backend/.env."
-                ) from exc
-            raise AIServiceError(
-                "Could not generate AI response from Gemini. Please try again."
-            ) from exc
 
-        text = getattr(response, "text", None)
-        if not text or not text.strip():
-            raise AIServiceError("Gemini returned an empty response.")
-        return text.strip()
+        candidates = [settings.GEMINI_MODEL]
+        for fb in settings.get_gemini_fallback_models():
+            if fb not in candidates:
+                candidates.append(fb)
+
+        last_exc: Exception | None = None
+        for idx, model_name in enumerate(candidates):
+            try:
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                    config=config,
+                )
+                text = getattr(response, "text", None)
+                if not text or not text.strip():
+                    raise AIServiceError("Gemini returned an empty response.")
+                if idx > 0:
+                    logger.info("Gemini fallback model succeeded: %s", model_name)
+                return text.strip()
+            except AIServiceError:
+                raise
+            except Exception as exc:
+                last_exc = exc
+                msg = str(exc)
+                if "401" in msg or "403" in msg or "api_key" in msg.lower():
+                    raise AIServiceError(
+                        "Gemini API authentication failed. Please check GEMINI_API_KEY in backend/.env."
+                    ) from exc
+                logger.warning("Gemini model '%s' failed (%s); trying next fallback if available.", model_name, msg[:160])
+
+        logger.error("All Gemini models failed. Last error: %s", last_exc)
+        msg = str(last_exc or "")
+        if "429" in msg or "quota" in msg.lower() or "rate" in msg.lower():
+            raise AIServiceError(
+                "Gemini API rate limit or quota reached. Please wait a moment and try again."
+            ) from last_exc
+        if "503" in msg or "504" in msg or "unavailable" in msg.lower() or "deadline" in msg.lower():
+            raise AIServiceError(
+                "Gemini models are temporarily experiencing high demand or timeouts. Please try again shortly."
+            ) from last_exc
+        raise AIServiceError(
+            "Could not generate AI response from Gemini. Please try again."
+        ) from last_exc
 
     @classmethod
     def _parse_json_response(cls, raw_text: str) -> dict | list:
@@ -180,6 +202,84 @@ User Question:
 
 Answer:"""
         return cls._call_model(prompt)
+
+    @classmethod
+    def classify_and_suggest_questions(
+        cls,
+        transcript_segments: list,
+        video_info: dict,
+        transcript_language: str | None = None,
+    ) -> tuple[dict, list[str]]:
+        """Single fast call returning AI-assisted video category and 4 transcript-grounded questions."""
+        sample = build_condensed_transcript(transcript_segments, max_chars=9000)
+        title = video_info.get("title", "")
+        channel = video_info.get("channel", "")
+        allowed_keys = ", ".join(VIDEO_CATEGORY_LABELS.keys())
+        lang_hint = (
+            f"Write `questions` in {transcript_language}."
+            if transcript_language
+            else "Write `questions` in the same language as the transcript."
+        )
+
+        prompt = f"""Analyze this YouTube video and perform two tasks:
+1. Classify it into the single best category from: {allowed_keys}.
+   - educational: Lectures, academic courses, science/math/history explainers
+   - programming: Software engineering, coding tutorials, dev tools, system design
+   - cooking: Recipes, culinary demonstrations, baking, food preparation
+   - travel: Travel guides, destination vlogs, city tours, itineraries
+   - fitness: Exercise routines, workouts, yoga, strength/cardio training
+   - documentary: Investigative, historical, biographical, or informational documentaries
+   - product_review: Hardware/software/gadget/product reviews, unboxings, comparisons
+   - entertainment: General commentary, podcasts, vlogs, music, comedy, or mixed topics
+2. Based ONLY on the transcript, generate 4 concise, insightful questions a viewer should ask. {lang_hint}
+
+Video Title: {title}
+Channel: {channel}
+Transcript Excerpt:
+{sample}
+
+Return JSON with this exact shape:
+{{
+  "category": "educational",
+  "confidence": 0.9,
+  "reasoning": "One concise sentence explaining why.",
+  "questions": ["Question 1?", "Question 2?", "Question 3?", "Question 4?"]
+}}"""
+        try:
+            raw = cls._call_model(prompt, json_mode=True)
+            data = cls._parse_json_response(raw)
+            if not isinstance(data, dict):
+                raise ValueError("Expected JSON object")
+            key = str(data.get("category", "educational")).strip()
+            if key not in VIDEO_CATEGORY_LABELS:
+                key = "entertainment"
+            conf = max(0.0, min(1.0, float(data.get("confidence", 0.75))))
+            reasoning = str(data.get("reasoning", "")).strip()
+            questions = [
+                str(q).strip() for q in data.get("questions", []) if str(q).strip()
+            ][:5]
+            return (
+                {
+                    "category": key,
+                    "label": VIDEO_CATEGORY_LABELS[key],
+                    "confidence": round(conf, 2),
+                    "reasoning": reasoning,
+                    "source": "ai",
+                },
+                questions,
+            )
+        except Exception as exc:
+            logger.warning("Combined classification/suggestions fallback used: %s", exc)
+            return (
+                {
+                    "category": "educational",
+                    "label": VIDEO_CATEGORY_LABELS["educational"],
+                    "confidence": 0.0,
+                    "reasoning": "Automatic classification unavailable; defaulted to Educational / Academic (editable).",
+                    "source": "ai",
+                },
+                [],
+            )
 
     @classmethod
     def classify_video(
