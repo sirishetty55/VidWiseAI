@@ -91,10 +91,10 @@ export function ChatInterface({
           </div>
           <div className="min-w-0">
             <h2 className="text-sm font-semibold text-slate-100 truncate">
-              AI Video Research Assistant
+              AI Video Assistant
             </h2>
             <p className="text-[11px] text-slate-400 truncate">
-              Grounded in: {videoTitle}
+              {videoTitle}
             </p>
           </div>
         </div>

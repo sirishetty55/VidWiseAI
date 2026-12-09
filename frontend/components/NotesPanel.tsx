@@ -1,6 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import {
   Check,
   Copy,
@@ -275,9 +277,11 @@ export function NotesPanel({
                         {note.videoTitle}
                       </button>
 
-                      <p className="text-xs sm:text-sm text-slate-300 whitespace-pre-wrap leading-relaxed pt-1">
-                        {note.content}
-                      </p>
+                      <div className="markdown-body pt-1">
+                        <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                          {note.content}
+                        </ReactMarkdown>
+                      </div>
                     </div>
 
                     <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-slate-800/80">

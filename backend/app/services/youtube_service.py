@@ -30,6 +30,11 @@ class YouTubeService:
                 info = ydl.extract_info(normalized_url, download=False)
         except DownloadError as exc:
             logger.warning("yt-dlp failed for video %s: %s", video_id, exc)
+            msg = str(exc).lower()
+            if "not a bot" in msg or "sign in" in msg or "cookies" in msg:
+                raise VideoUnavailableError(
+                    "YouTube temporarily rate-limited automated requests from this IP (anti-bot check). Please wait a moment and try again, or open an already-processed workspace."
+                ) from exc
             raise VideoUnavailableError(
                 "Could not fetch video information. The video may be private, deleted, or unreachable."
             ) from exc
