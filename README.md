@@ -37,9 +37,8 @@ Videos are classified (AI-assisted suggestion + manual override via `PATCH /vide
 ![VidWiseAI Dashboard](docs/screenshots/01-dashboard.png)
 
 ### Video Workspace with Embedded Player, Category & Transcript Metadata
-![VidWiseAI Video Workspace]
 <img width="1901" height="913" alt="image" src="https://github.com/user-attachments/assets/76d66821-058d-461d-aa51-44b43526c581" />
-(docs/screenshots/02-video-workspace.png)
+![VidWiseAI Video Workspace](docs/screenshots/02-video-workspace.png)
 
 
 ### Grounded AI Chat with Timestamp Citations & Retrieved FAISS Sources
