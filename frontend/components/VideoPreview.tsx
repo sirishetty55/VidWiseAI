@@ -71,6 +71,11 @@ const SOURCE_BADGES: Record<
     className: "border-amber-500/30 bg-amber-500/10 text-amber-300",
     isWhisper: true,
   },
+  gemini_video: {
+    label: "AI Transcript (Gemini Video)",
+    className: "border-violet-500/30 bg-violet-500/10 text-violet-300",
+    isWhisper: true,
+  },
 };
 
 export function VideoPreview({

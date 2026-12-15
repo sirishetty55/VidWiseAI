@@ -8,6 +8,7 @@ from fastapi import HTTPException
 
 from app.ai.embedding_service import EmbeddingService
 from app.api.routes import video as video_routes
+from app.core.config import settings
 from app.core.exceptions import AudioTranscriptionError, TranscriptUnavailableError
 from app.main import health, home
 from app.schemas.chat import ChatRequest
@@ -584,6 +585,68 @@ class TestContextAwareAndEndpointFlows(unittest.TestCase):
                 ChatRequest(question="What is this about?", video_id="nonexistent1")
             )
         self.assertEqual(ctx2.exception.status_code, 404)
+
+    def test_gemini_embedding_provider_selection_and_vectors(self):
+        fake_vec = [3.0, 4.0] + [0.0] * 382
+        fake_item = type("FakeEmbedding", (), {"values": fake_vec})()
+        fake_response = type("FakeEmbedResp", (), {"embeddings": [fake_item]})()
+        fake_models = type("FakeModels", (), {"embed_content": staticmethod(lambda **_kw: fake_response)})()
+        fake_client = type("FakeClient", (), {"models": fake_models})()
+
+        orig_provider = settings.EMBEDDING_PROVIDER
+        orig_cached = EmbeddingService._resolved_default_model
+        orig_key = settings.GEMINI_API_KEY
+        try:
+            settings.EMBEDDING_PROVIDER = "gemini"
+            settings.GEMINI_API_KEY = "test-key"
+            EmbeddingService._resolved_default_model = None
+            active = EmbeddingService.resolve_active_model_name()
+            self.assertEqual(active, settings.GEMINI_EMBEDDING_MODEL)
+
+            with patch("google.genai.Client", return_value=fake_client):
+                vec = EmbeddingService.embed_text("What is FAISS?", model_name=active)
+            self.assertEqual(len(vec), 384)
+            self.assertAlmostEqual(vec[0], 0.6, places=4)
+            self.assertAlmostEqual(vec[1], 0.8, places=4)
+        finally:
+            settings.EMBEDDING_PROVIDER = orig_provider
+            settings.GEMINI_API_KEY = orig_key
+            EmbeddingService._resolved_default_model = orig_cached
+
+    def test_gemini_youtube_uri_fallback_on_request_blocked(self):
+        from youtube_transcript_api._errors import RequestBlocked
+
+        fake_resp = type(
+            "FakeResp",
+            (),
+            {
+                "text": '{"language_code": "en", "language_name": "English", "segments": [{"start": 0.0, "end": 10.0, "text": "Hello RAG world."}]}'
+            },
+        )()
+        fake_models = type("FakeModels", (), {"generate_content": staticmethod(lambda **_kw: fake_resp)})()
+        fake_client = type("FakeClient", (), {"models": fake_models})()
+
+        orig_key = settings.GEMINI_API_KEY
+        orig_enabled = settings.ENABLE_GEMINI_VIDEO_FALLBACK
+        try:
+            settings.GEMINI_API_KEY = "test-key"
+            settings.ENABLE_GEMINI_VIDEO_FALLBACK = True
+            with (
+                patch(
+                    "app.services.transcript_service.YouTubeTranscriptApi.list",
+                    side_effect=RequestBlocked("T-D1OfcDW1M"),
+                ),
+                patch("app.services.transcript_service.genai.Client", return_value=fake_client),
+            ):
+                res = TranscriptService.get_transcript_with_meta("T-D1OfcDW1M")
+            self.assertEqual(res.transcript_source, "gemini_video")
+            self.assertEqual(res.language_code, "en")
+            self.assertEqual(len(res.segments), 1)
+            self.assertEqual(res.segments[0].text, "Hello RAG world.")
+            self.assertEqual(res.segments[0].start, 0.0)
+        finally:
+            settings.GEMINI_API_KEY = orig_key
+            settings.ENABLE_GEMINI_VIDEO_FALLBACK = orig_enabled
 
 
 if __name__ == "__main__":

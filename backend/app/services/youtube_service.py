@@ -1,3 +1,4 @@
+import httpx
 from yt_dlp import YoutubeDL
 from yt_dlp.utils import DownloadError
 
@@ -13,7 +14,33 @@ from app.utils.youtube_url import (
 
 class YouTubeService:
     @staticmethod
-    def get_video_info(url: str) -> dict:
+    def _get_oembed_info(video_id: str) -> dict | None:
+        """Lightweight public YouTube oEmbed fallback when yt-dlp hits cloud-IP rate limits."""
+        watch_url = canonical_watch_url(video_id)
+        try:
+            resp = httpx.get(
+                "https://www.youtube.com/oembed",
+                params={"url": watch_url, "format": "json"},
+                timeout=10.0,
+            )
+            if resp.status_code != 200:
+                return None
+            data = resp.json()
+            return {
+                "video_id": video_id,
+                "title": data.get("title") or f"YouTube Video ({video_id})",
+                "channel": data.get("author_name") or "YouTube Channel",
+                "duration": None,
+                "thumbnail": data.get("thumbnail_url") or default_thumbnail_url(video_id),
+                "language": None,
+                "url": watch_url,
+            }
+        except Exception as exc:
+            logger.warning("oEmbed fallback failed for %s: %s", video_id, exc)
+            return None
+
+    @classmethod
+    def get_video_info(cls, url: str) -> dict:
         """Fetch metadata for a YouTube video without downloading it."""
         video_id = extract_video_id(url)
         normalized_url = canonical_watch_url(video_id)
@@ -30,6 +57,10 @@ class YouTubeService:
                 info = ydl.extract_info(normalized_url, download=False)
         except DownloadError as exc:
             logger.warning("yt-dlp failed for video %s: %s", video_id, exc)
+            oembed = cls._get_oembed_info(video_id)
+            if oembed is not None:
+                logger.info("Used YouTube oEmbed metadata fallback for %s", video_id)
+                return oembed
             msg = str(exc).lower()
             if "not a bot" in msg or "sign in" in msg or "cookies" in msg:
                 raise VideoUnavailableError(
@@ -40,6 +71,9 @@ class YouTubeService:
             ) from exc
         except Exception as exc:
             logger.error("Unexpected metadata error for video %s: %s", video_id, exc)
+            oembed = cls._get_oembed_info(video_id)
+            if oembed is not None:
+                return oembed
             raise VideoUnavailableError(
                 "Unable to retrieve video metadata right now."
             ) from exc

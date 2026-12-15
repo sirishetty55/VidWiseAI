@@ -24,8 +24,8 @@ const PIPELINE_STEPS = [
   },
   {
     icon: Cpu,
-    label: "Generating BGE embeddings",
-    desc: "Encoding chunks with BAAI/bge-small-en-v1.5",
+    label: "Generating semantic embeddings",
+    desc: "Encoding timestamped chunks into multilingual vectors",
   },
   {
     icon: Database,

@@ -25,6 +25,7 @@ import { SummaryPanel } from "@/components/SummaryPanel";
 import { VideoInput } from "@/components/VideoInput";
 import { VideoPreview } from "@/components/VideoPreview";
 import {
+  ApiError,
   askVideoQuestion,
   checkBackendHealth,
   DEFAULT_API_BASE_URL,
@@ -159,8 +160,18 @@ export default function Home() {
         const savedSettings = localStorage.getItem(STORAGE_KEYS.settings);
         if (savedSettings) {
           const parsed = JSON.parse(savedSettings) as Partial<SettingsConfig>;
+          const isHosted =
+            typeof window !== "undefined" &&
+            !["localhost", "127.0.0.1"].includes(window.location.hostname);
+          const savedApi = parsed.apiBaseUrl;
+          const validSavedApi =
+            savedApi &&
+            !(
+              isHosted &&
+              (savedApi.includes("127.0.0.1") || savedApi.includes("localhost"))
+            );
           setSettings((prev) => ({
-            apiBaseUrl: parsed.apiBaseUrl || prev.apiBaseUrl,
+            apiBaseUrl: validSavedApi ? savedApi! : prev.apiBaseUrl,
             topK: typeof parsed.topK === "number" ? parsed.topK : prev.topK,
             answerLanguage: parsed.answerLanguage || prev.answerLanguage,
           }));
@@ -496,6 +507,25 @@ export default function Home() {
     }
   }
 
+  async function withWorkspaceRecovery<T>(fn: () => Promise<T>): Promise<T> {
+    try {
+      return await fn();
+    } catch (err) {
+      const watchUrl =
+        activeVideo?.url ||
+        (activeVideo && !activeVideo.video_id.startsWith("local_")
+          ? `https://www.youtube.com/watch?v=${activeVideo.video_id}`
+          : null);
+      if (err instanceof ApiError && err.status === 404 && watchUrl) {
+        await processVideo(watchUrl, settings.apiBaseUrl, {
+          preferredLanguage: activeStats?.language_code || undefined,
+        });
+        return await fn();
+      }
+      throw err;
+    }
+  }
+
   async function handleSendQuestion(question: string) {
     if (!activeVideo || asking) return;
     const videoId = activeVideo.video_id;
@@ -515,15 +545,17 @@ export default function Home() {
     setAsking(true);
 
     try {
-      const res = await askVideoQuestion(
-        {
-          question,
-          videoId,
-          topK: settings.topK,
-          history: currentHistory,
-          answerLanguage: settings.answerLanguage,
-        },
-        settings.apiBaseUrl
+      const res = await withWorkspaceRecovery(() =>
+        askVideoQuestion(
+          {
+            question,
+            videoId,
+            topK: settings.topK,
+            history: currentHistory,
+            answerLanguage: settings.answerLanguage,
+          },
+          settings.apiBaseUrl
+        )
       );
 
       const assistantMessage: ChatMessage = {
@@ -657,10 +689,12 @@ export default function Home() {
     setSummaryLoading(true);
     setSummaryError(null);
     try {
-      const data = await generateVideoSummary(vid, settings.apiBaseUrl, {
-        answerLanguage: settings.answerLanguage,
-        forceRegenerate,
-      });
+      const data = await withWorkspaceRecovery(() =>
+        generateVideoSummary(vid, settings.apiBaseUrl, {
+          answerLanguage: settings.answerLanguage,
+          forceRegenerate,
+        })
+      );
       setSummaryByVideo((prev) => ({ ...prev, [vid]: data }));
       refreshBackendState(settings.apiBaseUrl);
     } catch (err) {
@@ -678,10 +712,12 @@ export default function Home() {
     setInsightsLoading(true);
     setInsightsError(null);
     try {
-      const data = await generateContextInsights(vid, settings.apiBaseUrl, {
-        answerLanguage: settings.answerLanguage,
-        forceRegenerate,
-      });
+      const data = await withWorkspaceRecovery(() =>
+        generateContextInsights(vid, settings.apiBaseUrl, {
+          answerLanguage: settings.answerLanguage,
+          forceRegenerate,
+        })
+      );
       setInsightsByVideo((prev) => ({ ...prev, [vid]: data }));
     } catch (err) {
       setInsightsError(
@@ -700,11 +736,13 @@ export default function Home() {
     setQuizLoading(true);
     setQuizError(null);
     try {
-      const data = await generateVideoQuiz(
-        vid,
-        numQuestions,
-        settings.apiBaseUrl,
-        settings.answerLanguage
+      const data = await withWorkspaceRecovery(() =>
+        generateVideoQuiz(
+          vid,
+          numQuestions,
+          settings.apiBaseUrl,
+          settings.answerLanguage
+        )
       );
       setQuizByVideo((prev) => ({ ...prev, [vid]: data.questions }));
     } catch (err) {
@@ -722,11 +760,13 @@ export default function Home() {
     setFlashcardsLoading(true);
     setFlashcardsError(null);
     try {
-      const data = await generateVideoFlashcards(
-        vid,
-        numCards,
-        settings.apiBaseUrl,
-        settings.answerLanguage
+      const data = await withWorkspaceRecovery(() =>
+        generateVideoFlashcards(
+          vid,
+          numCards,
+          settings.apiBaseUrl,
+          settings.answerLanguage
+        )
       );
       setFlashcardsByVideo((prev) => ({ ...prev, [vid]: data.flashcards }));
     } catch (err) {

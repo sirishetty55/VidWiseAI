@@ -1,0 +1,10 @@
+.venv/
+.env
+.env.*
+data/
+tests/
+__pycache__/
+*.pyc
+test_*.py
+list_models.py
+"python test_transcript.py"
